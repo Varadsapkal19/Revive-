@@ -9,6 +9,7 @@ import hmac
 import hashlib
 import time
 import asyncio
+import uuid
 import pytest
 from fastapi.testclient import TestClient
 
@@ -152,10 +153,13 @@ def test_rbac_endpoint_access_control():
             )
             db.add(session)
             db.commit()
+        # Capture the scalar user id while the session is still open to avoid
+        # DetachedInstanceError after the session closes.
+        analyst_user_id = user.id
 
-    # Create Analyst Token (use actual DB user id so JWT sub matches)
+    # Create Analyst Token using the captured scalar id (not the detached ORM object).
     analyst_token = create_access_token(
-        user_id=user.id,
+        user_id=analyst_user_id,
         merchant_id="MID_ANALYST",
         role="ANALYST",
         session_id="sess_analyst"
@@ -204,10 +208,13 @@ def test_multi_tenant_isolation_cross_tenant_access_blocked():
             )
             db.add(session)
             db.commit()
+        # Capture the scalar user id while the session is still open to avoid
+        # DetachedInstanceError after the session closes.
+        beta_user_id = user.id
 
-    # Create token for Merchant Beta (use actual DB user id so JWT sub matches)
+    # Create token for Merchant Beta using the captured scalar id.
     token_beta = create_access_token(
-        user_id=user.id,
+        user_id=beta_user_id,
         merchant_id="MID_BETA",
         role="FINOPS_MANAGER",
         session_id="sess_beta"
@@ -225,7 +232,10 @@ def test_multi_tenant_isolation_cross_tenant_access_blocked():
 # --- 6. Razorpay Webhook HMAC & Idempotency ---
 def test_webhook_hmac_and_idempotency():
     secret = "REVIVE_PROD_WEBHOOK_SECRET"
-    raw_payload = b'{"event":"payment.failed","payload":{"payment":{"entity":{"id":"pay_test_idemp_123","amount":50000,"currency":"INR","error_code":"BAD_REQUEST"}}}}'
+    # Use a unique payment/event id per test run so the test is deterministic
+    # and repeatable against the persistent test database.
+    payment_id = f"pay_test_idemp_{uuid.uuid4().hex[:12]}"
+    raw_payload = b'{"event":"payment.failed","payload":{"payment":{"entity":{"id":"%s","amount":50000,"currency":"INR","error_code":"BAD_REQUEST"}}}}' % payment_id.encode("utf-8")
     
     # 1. Valid signature
     valid_sig = hmac.new(secret.encode("utf-8"), raw_payload, hashlib.sha256).hexdigest()

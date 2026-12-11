@@ -125,8 +125,26 @@ def test_execute_case_action(auth_headers):
     assert updated["status"] == "RECOVERED"
     assert updated["recovered_amount"] == updated["amount"]
 
-def test_verify_audit_ledger(auth_headers):
-    resp = client.post("/api/audit/verify", headers=auth_headers)
+def test_verify_audit_ledger():
+    # AUDITOR is the legitimate role permitted to verify the audit ledger.
+    with SessionLocal() as db:
+        try:
+            reg_in = UserRegisterRequest(
+                email="auditor_test@enterprise.io",
+                name="Auditor Test User",
+                password="AuditorSecure2026!#",
+                merchant_name="Audit Test Corp",
+                role="AUDITOR"
+            )
+            res = AuthService.register_user(db, reg_in)
+            token = res["access_token"]
+        except ValueError:
+            login_res = AuthService.login_with_credentials(
+                db, "auditor_test@enterprise.io", "AuditorSecure2026!#"
+            )
+            token = login_res["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    resp = client.post("/api/audit/verify", headers=headers)
     assert resp.status_code == 200
     data = resp.json()
     assert data["verified"] is True
