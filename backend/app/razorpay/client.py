@@ -98,7 +98,7 @@ class RazorpayClient:
         }
 
         try:
-            async with httpx.AsyncClient(timeout=10.0, verify=False) as client:
+            async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.post(
                     f"{self.base_url}/payment_links",
                     json=payload,

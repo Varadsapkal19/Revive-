@@ -8,6 +8,7 @@ cryptographic approval tokens, and security headers.
 import hmac
 import hashlib
 import time
+import asyncio
 import pytest
 from fastapi.testclient import TestClient
 
@@ -200,6 +201,56 @@ def test_webhook_hmac_and_idempotency():
         headers={"Content-Type": "application/json", "X-Razorpay-Signature": "forged_signature_attack"}
     )
     assert resp_invalid.status_code == 401
+
+# --- 6b. Razorpay Live Client SSL Verification ---
+def test_razorpay_client_uses_ssl_verification():
+    """
+    The Razorpay live-gateway HTTPX client MUST NOT disable SSL certificate
+    verification (verify=False). Disabling verification exposes payment API
+    calls to man-in-the-middle attacks (CWE-295).
+    """
+    import inspect
+    from app.razorpay.client import RazorpayClient
+
+    source = inspect.getsource(RazorpayClient.create_payment_link)
+    assert "verify=False" not in source, "create_payment_link must not disable SSL verification"
+
+    # Confirm default httpx behavior: verify is True when not explicitly set.
+    # Monkeypatch httpx.AsyncClient to capture constructor kwargs without making a real call.
+    import httpx
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {"id": "plink_live_test", "short_url": "https://rzp.io/i/test", "status": "created"}
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def post(self, *args, **kwargs):
+            return FakeResponse()
+
+    original = httpx.AsyncClient
+    httpx.AsyncClient = FakeAsyncClient  # type: ignore[assignment]
+    try:
+        rz = RazorpayClient()
+        # Force live (non-mock, non-placeholder) path
+        rz.mock_mode = False
+        rz.key_id = "rzp_live_real_key"
+        rz.key_secret = "real_secret"
+        import asyncio
+        asyncio.run(rz.create_payment_link(amount=1000.0))
+    finally:
+        httpx.AsyncClient = original  # type: ignore[assignment]
+
+    assert "verify" not in captured or captured["verify"] is not False, \
+        "httpx.AsyncClient must not be constructed with verify=False"
 
 # --- 7. Cryptographic Execution Approval Token (Section 8) ---
 def test_cryptographic_approval_token_security():
