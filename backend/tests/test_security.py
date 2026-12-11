@@ -16,6 +16,7 @@ from app.main import app
 from app.database import Base, engine, SessionLocal
 from app.services.services import SeederService, AuthService, RecoveryService
 from app.schemas.domain import UserRegisterRequest, EventIngestRequest
+from app.models.entities import User, UserSession
 from app.security.password import (
     hash_password, verify_password, validate_password_strength, PasswordPolicyError
 )
@@ -126,9 +127,35 @@ def test_rbac_least_privilege_enforcement():
     assert check_permission(Role.FINOPS_MANAGER, Permission.CASES_EXECUTE) is True
 
 def test_rbac_endpoint_access_control():
-    # Create Analyst Token
+    with SessionLocal() as db:
+        # Create analyst user and active session so JWT authentication succeeds;
+        # RBAC must then reject the policy update with 403.
+        # Idempotent: user may already exist from a prior test run sharing the DB.
+        user = db.query(User).filter_by(email="analyst_test@enterprise.io").first()
+        if not user:
+            user = User(
+                id="usr_analyst_test",
+                merchant_id="MID_ANALYST",
+                name="Analyst Test User",
+                email="analyst_test@enterprise.io",
+                role="ANALYST",
+                auth_provider="LOCAL",
+                status="ACTIVE",
+                password_hash=hash_password("AnalystSecure2026!#"),
+            )
+            db.add(user)
+            session = UserSession(
+                id="sess_analyst",
+                user_id=user.id,
+                merchant_id="MID_ANALYST",
+                is_active=True
+            )
+            db.add(session)
+            db.commit()
+
+    # Create Analyst Token (use actual DB user id so JWT sub matches)
     analyst_token = create_access_token(
-        user_id="usr_analyst_test",
+        user_id=user.id,
         merchant_id="MID_ANALYST",
         role="ANALYST",
         session_id="sess_analyst"
@@ -153,9 +180,34 @@ def test_multi_tenant_isolation_cross_tenant_access_blocked():
         case_alpha = asyncio.run(RecoveryService.process_new_event(db, event_alpha, auth_merchant_id="MID_ALPHA"))
         case_id = case_alpha.id
 
-    # Create token for Merchant Beta
+        # Create beta user and active session so JWT authentication succeeds;
+        # tenant isolation must then block access to Alpha's case with 404.
+        # Idempotent: user may already exist from a prior test run sharing the DB.
+        user = db.query(User).filter_by(email="beta_admin@enterprise.io").first()
+        if not user:
+            user = User(
+                id="usr_beta_admin",
+                merchant_id="MID_BETA",
+                name="Beta Admin User",
+                email="beta_admin@enterprise.io",
+                role="FINOPS_MANAGER",
+                auth_provider="LOCAL",
+                status="ACTIVE",
+                password_hash=hash_password("BetaAdminSecure2026!#"),
+            )
+            db.add(user)
+            session = UserSession(
+                id="sess_beta",
+                user_id=user.id,
+                merchant_id="MID_BETA",
+                is_active=True
+            )
+            db.add(session)
+            db.commit()
+
+    # Create token for Merchant Beta (use actual DB user id so JWT sub matches)
     token_beta = create_access_token(
-        user_id="usr_beta_admin",
+        user_id=user.id,
         merchant_id="MID_BETA",
         role="FINOPS_MANAGER",
         session_id="sess_beta"
