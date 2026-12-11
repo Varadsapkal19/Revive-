@@ -4,38 +4,58 @@
 # Apply: Render → Blueprints → connect repo → branch main.
 # After the backend is deployed, set NEXT_PUBLIC_API_URL on Vercel to the
 # Render backend URL (e.g. https://revive-backend.onrender.com).
+# REVIVE — Render Blueprint
 
 services:
+  # FastAPI backend
   - type: web
     name: revive-backend
-    env: docker
+    runtime: docker
     branch: main
-    dockerfilePath: backend/Dockerfile
-    dockerContext: backend
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
     healthCheckPath: /health
-    autoDeploy: true
+    autoDeployTrigger: commit
+
     envVars:
       - key: ENVIRONMENT
         value: production
+
       - key: DEBUG
         value: "false"
+
       - key: DATABASE_URL
-        value: ${{ revive-db.connectionString }}
+        fromDatabase:
+          name: revive-db
+          property: connectionString
+
       - key: REDIS_URL
-        value: ${{ revive-redis.connectionString }}
+        fromService:
+          name: revive-redis
+          type: keyvalue
+          property: connectionString
+
       - key: JWT_SECRET_KEY
         generateValue: true
+
       - key: APPROVAL_SECRET_KEY
         generateValue: true
+
       - key: RAZORPAY_MOCK_MODE
         value: "true"
+
       - key: FRONTEND_URL
         value: https://revive-plum.vercel.app
 
+  # Redis-compatible Key Value
+  - type: keyvalue
+    name: revive-redis
+    plan: free
+    ipAllowList: []
+
+# PostgreSQL database
 databases:
   - name: revive-db
-    type: postgresql
-    plan: starter
-  - name: revive-redis
-    type: redis
+    databaseName: revive_db
+    user: revive_user
     plan: free
