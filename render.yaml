@@ -1,7 +1,9 @@
 # REVIVE — Render Blueprint
 # Deploys the FastAPI backend on Render with managed PostgreSQL + Redis.
 # Frontend is deployed separately on Vercel (see README.md "Access Points").
-# Apply: render.com blueprints -> connect repo Varadsapkal19/Revive- -> branch main.
+# Apply: Render → Blueprints → connect repo → branch main.
+# After the backend is deployed, set NEXT_PUBLIC_API_URL on Vercel to the
+# Render backend URL (e.g. https://revive-backend.onrender.com).
 
 services:
   - type: web
@@ -9,7 +11,7 @@ services:
     env: docker
     branch: main
     dockerfilePath: backend/Dockerfile
-    dockerContextDir: backend
+    dockerContext: backend
     healthCheckPath: /health
     autoDeploy: true
     envVars:
@@ -25,12 +27,6 @@ services:
         generateValue: true
       - key: APPROVAL_SECRET_KEY
         generateValue: true
-      - key: RAZORPAY_KEY_ID
-        value: rzp_test_REPLACE_ME
-      - key: RAZORPAY_KEY_SECRET
-        value: REPLACE_ME
-      - key: RAZORPAY_WEBHOOK_SECRET
-        value: REPLACE_ME
       - key: RAZORPAY_MOCK_MODE
         value: "true"
       - key: FRONTEND_URL
@@ -40,8 +36,6 @@ databases:
   - name: revive-db
     type: postgresql
     plan: starter
-    databaseName: revive_db
-    user: revive_user
   - name: revive-redis
     type: redis
     plan: free
